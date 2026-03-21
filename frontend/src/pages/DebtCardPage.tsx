@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import { MoveStageModal } from '../components/DebtCard/MoveStageModal'
+import { StageActionPanel } from '../components/DebtCard/StageActionPanel'
 import { debtsApi, documentsApi, workflowApi, type DebtDetail } from '../api/client'
 import { useRole } from '../context/RoleContext'
 
@@ -117,6 +118,13 @@ export function DebtCardPage() {
       const msg = (e as { response?: { data?: { detail?: string } } })?.response?.data?.detail
       alert(Array.isArray(msg) ? msg.join(', ') : msg || 'Ошибка')
     }
+  }
+
+  // Используется StageActionPanel — без модала, бросает ошибку наверх в панель
+  const handleStagePanelMove = async (stage: string, comment: string) => {
+    if (!id || isNaN(id)) throw new Error('Invalid debt ID')
+    await workflowApi.moveStage(id, stage, comment)
+    fetchDebt()
   }
 
   const handleGenerateDoc = async () => {
@@ -446,6 +454,11 @@ export function DebtCardPage() {
         onConfirm={handleMoveConfirm}
         currentStage={data.stage_name ?? undefined}
       />
+
+      {/* Панель действий по этапу — только для юриста и руководителя, только на активных этапах */}
+      {isLawyer && data.stage_name && !['new', 'completed'].includes(data.stage_name) && (
+        <StageActionPanel debt={data} onMoveStage={handleStagePanelMove} />
+      )}
     </div>
   )
 }
