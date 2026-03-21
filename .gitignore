@@ -1,0 +1,35 @@
+# Env
+.env
+.env.local
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node
+node_modules/
+frontend/dist/
+npm-debug.log*
+
+# IDE
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Alembic
+# Keep versions/*.py
+
+# Generated documents (Phase 3)
+backend/media/
+
+# Build
+*.log
