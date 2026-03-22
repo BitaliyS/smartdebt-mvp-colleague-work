@@ -1,5 +1,5 @@
 """Debt, payment, CHOE schemas."""
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, Field
@@ -76,3 +76,11 @@ class ChoeResponse(BaseModel):
 class SyncDebtsRequest(BaseModel):
     """Mock 1C: list of debts to import (optional body; if empty, mock data is created)."""
     items: list[dict] | None = None
+
+
+class DebtHistoryItem(BaseModel):
+    id: int
+    action: str
+    author_name: str | None
+    timestamp: datetime
+    details_json: dict | None

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { DebtCard } from './DebtCard'
 import type { DebtCardVariant } from './DebtCard'
-import { debtsApi, type DebtListItem } from '../../api/client'
+import { debtsApi, usersApi, workflowApi, type DebtListItem, type LawyerItem } from '../../api/client'
 import { useRole } from '../../context/RoleContext'
 
 const LAWYER_MAP: Record<number, string> = {
@@ -37,8 +37,8 @@ const VALID_KEYS = new Set(COLUMNS.map((c) => c.key))
 
 function normalizeStage(raw: string | null | undefined): string {
   if (!raw) return 'overdue'
-  if (VALID_KEYS.has(raw)) return raw          // уже ключ бэкенда
-  return LABEL_TO_KEY[raw] ?? 'overdue'        // русское название → ключ
+  if (VALID_KEYS.has(raw)) return raw
+  return LABEL_TO_KEY[raw] ?? 'overdue'
 }
 
 function formatAmount(b: number | string): string {
@@ -85,12 +85,92 @@ function debtToCard(d: DebtListItem): {
   }
 }
 
+// ── AssignLawyerPopover ────────────────────────────────────────────────────────
+
+interface AssignPopoverProps {
+  debt: DebtListItem
+  lawyers: LawyerItem[]
+  onClose: () => void
+  onSaved: () => void
+}
+
+function AssignLawyerPopover({ debt, lawyers, onClose, onSaved }: AssignPopoverProps) {
+  const [selectedId, setSelectedId] = useState<number | ''>(debt.lawyer_id ?? '')
+  const [saving, setSaving] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    function onDown(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [onClose])
+
+  async function handleSave() {
+    setSaving(true)
+    try {
+      await workflowApi.assignLawyer(debt.id, selectedId === '' ? null : Number(selectedId))
+      onSaved()
+      onClose()
+    } catch {
+      alert('Не удалось назначить юриста')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div
+      ref={ref}
+      className="absolute left-0 right-0 z-50 mt-1 bg-white border border-sidebar-border rounded-xl shadow-lg p-3"
+    >
+      <div className="text-[12px] font-medium mb-2 text-[#333]">Назначить юриста</div>
+      <select
+        value={selectedId}
+        onChange={(e) => setSelectedId(e.target.value === '' ? '' : Number(e.target.value))}
+        className="w-full py-1.5 px-2 border border-black/20 rounded-lg text-[12px] bg-white font-[inherit] outline-none mb-2"
+      >
+        <option value="">— Не назначен —</option>
+        {lawyers.map((l) => (
+          <option key={l.id} value={l.id}>{l.full_name}</option>
+        ))}
+      </select>
+      <div className="flex gap-1.5">
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={saving}
+          className="flex-1 py-1.5 rounded-lg text-[12px] bg-primary text-white font-[inherit] disabled:opacity-60"
+        >
+          {saving ? '…' : 'Сохранить'}
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="flex-1 py-1.5 rounded-lg text-[12px] border border-black/20 bg-white font-[inherit]"
+        >
+          Отмена
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ── KanbanBoard ────────────────────────────────────────────────────────────────
+
 export function KanbanBoard() {
   const [debts, setDebts] = useState<DebtListItem[]>([])
   const [loading, setLoading] = useState(true)
   const { role } = useRole()
+  const isHead = role === 'lawyer-head'
 
-  useEffect(() => {
+  // for lawyer-head: list of lawyers to assign
+  const [lawyers, setLawyers] = useState<LawyerItem[]>([])
+  // id of debt whose assign-popover is open
+  const [assignOpenId, setAssignOpenId] = useState<number | null>(null)
+
+  const loadDebts = () => {
     debtsApi
       .list({ is_active: true })
       .then((r) => {
@@ -106,9 +186,19 @@ export function KanbanBoard() {
       })
       .catch(() => setDebts([]))
       .finally(() => setLoading(false))
+  }
+
+  useEffect(() => {
+    loadDebts()
   }, [])
 
-  // Роль «lawyer» (Иванов, ID=2) — только его дела
+  useEffect(() => {
+    if (isHead) {
+      usersApi.lawyers().then((r) => setLawyers(r.data)).catch(() => {})
+    }
+  }, [isHead])
+
+  // Роль «lawyer» (demo: Иванов, ID=2) — только его дела
   const visibleDebts = role === 'lawyer' ? debts.filter((d) => d.lawyer_id === 2) : debts
 
   // Для роли lawyer: скрываем колонку «new», переименовываем «overdue»
@@ -162,7 +252,28 @@ export function KanbanBoard() {
               </span>
             </div>
             {byStage[col.key].map((d) => (
-              <DebtCard key={d.id} {...debtToCard(d)} />
+              <div key={d.id} className="relative">
+                <DebtCard {...debtToCard(d)} />
+                {isHead && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setAssignOpenId(assignOpenId === d.id ? null : d.id)}
+                      className="w-full -mt-1 mb-2 py-1.5 text-[11px] border border-dashed border-[#ccc] rounded-lg text-[#888] hover:border-primary hover:text-primary transition-colors font-[inherit]"
+                    >
+                      {d.lawyer_id ? '↺ Переназначить юриста' : '+ Назначить юриста'}
+                    </button>
+                    {assignOpenId === d.id && (
+                      <AssignLawyerPopover
+                        debt={d}
+                        lawyers={lawyers}
+                        onClose={() => setAssignOpenId(null)}
+                        onSaved={loadDebts}
+                      />
+                    )}
+                  </>
+                )}
+              </div>
             ))}
           </div>
         ))}

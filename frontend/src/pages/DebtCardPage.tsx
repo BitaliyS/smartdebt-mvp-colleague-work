@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import { MoveStageModal } from '../components/DebtCard/MoveStageModal'
 import { StageActionPanel } from '../components/DebtCard/StageActionPanel'
+import { DebtHistory } from '../components/DebtCard/DebtHistory'
 import { debtsApi, documentsApi, workflowApi, type DebtDetail } from '../api/client'
 import { useRole } from '../context/RoleContext'
 
@@ -111,7 +112,8 @@ export function DebtCardPage() {
   const handleMoveConfirm = async (stage: string, comment: string, lawyerId?: number) => {
     if (!id || !comment.trim()) return
     try {
-      await workflowApi.moveStage(id, stage, comment, lawyerId)
+      // preserve existing lawyer if not explicitly re-assigned
+      await workflowApi.moveStage(id, stage, comment, lawyerId ?? data?.lawyer_id ?? null)
       setMoveModalOpen(false)
       fetchDebt()
     } catch (e: unknown) {
@@ -123,7 +125,8 @@ export function DebtCardPage() {
   // Используется StageActionPanel — без модала, бросает ошибку наверх в панель
   const handleStagePanelMove = async (stage: string, comment: string) => {
     if (!id || isNaN(id)) throw new Error('Invalid debt ID')
-    await workflowApi.moveStage(id, stage, comment)
+    // preserve current lawyer assignment when moving stage via panel
+    await workflowApi.moveStage(id, stage, comment, data?.lawyer_id ?? null)
     fetchDebt()
   }
 
@@ -281,74 +284,7 @@ export function DebtCardPage() {
               </div>
             </div>
           </div>
-          <div className="bg-white border border-sidebar-border rounded-xl p-5">
-            <div className="text-[13px] font-medium mb-3.5 pb-2.5 border-b border-black/08">История действий</div>
-            {(() => {
-              const TIMELINE = [
-                'Принято в систему',
-                'Назначен юрист',
-                'Претензия',
-                'Иск в суд',
-                'Решение суда',
-                'Заявление на ИЛ',
-                'Получен ИЛ',
-                'Завершено',
-              ]
-              const DAY_OFFSETS = [0, 3, 10, 47, 137, 144, 158, 188]
-              const STAGE_ACTIVE: Record<string, number> = {
-                new: 1, overdue: 2, claim: 3, court: 4, execution: 6, completed: 7,
-              }
-              const stage = data.stage_name ?? 'new'
-              const activeIdx = STAGE_ACTIVE[stage] ?? 1
-
-              const baseDate = new Date('2026-01-15')
-
-              const dates = DAY_OFFSETS.map((offset) => {
-                const d = new Date(baseDate.getTime() + offset * 86400000)
-                return d.toLocaleDateString('ru-RU')
-              })
-
-              return (
-                <div className="flex items-start">
-                  {TIMELINE.map((label, i) => {
-                    const done = i < activeIdx
-                    const active = i === activeIdx
-                    const isLast = i === TIMELINE.length - 1
-                    return (
-                      <div key={i} className="flex items-start flex-1 min-w-0">
-                        <div className="flex flex-col items-center min-w-0" style={{ width: '100%' }}>
-                          <div className="flex-shrink-0 relative z-10">
-                            {done ? (
-                              <div className="w-5 h-5 rounded-full bg-success flex items-center justify-center text-white text-[10px]">✓</div>
-                            ) : active ? (
-                              <div className="w-5 h-5 rounded-full bg-primary border-2 border-primary flex items-center justify-center animate-pulse">
-                                <div className="w-[7px] h-[7px] rounded-full bg-white" />
-                              </div>
-                            ) : (
-                              <div className="w-5 h-5 rounded-full border-2 border-[#ddd] bg-white" />
-                            )}
-                          </div>
-                          <div className={`mt-1.5 text-center text-[10px] leading-tight px-0.5 ${active ? 'font-semibold text-primary' : done ? 'font-medium text-[#333]' : 'text-[#bbb]'}`}>
-                            {label}
-                          </div>
-                          <div className={`mt-0.5 text-center text-[9px] leading-tight ${active ? 'text-primary' : done ? 'text-success' : 'text-[#ccc]'}`}>
-                            {done
-                              ? dates[i]
-                              : active
-                                ? `Ожидается: ${dates[i]}`
-                                : `План: ${dates[i]}`}
-                          </div>
-                        </div>
-                        {!isLast && (
-                          <div className={`h-[2px] mt-[9px] flex-1 min-w-[8px] flex-shrink-0 ${done ? 'bg-success' : 'bg-[#e5e5e5]'}`} />
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              )
-            })()}
-          </div>
+          <DebtHistory debtId={id} />
         </div>
         {isLawyer && <div>
           <div className="bg-white border border-sidebar-border rounded-xl p-5">

@@ -79,6 +79,7 @@ export const debtsApi = {
   list: (params?: { stage?: string; is_active?: boolean; manager_id?: number }) =>
     api.get<DebtListItem[]>('/debts', { params }),
   get: (id: number) => api.get<DebtDetail>(`/debts/${id}`),
+  history: (id: number) => api.get<DebtHistoryItem[]>(`/debts/${id}/history`),
   addPayment: (debtId: number, amount: number, payment_date: string) =>
     api.post(`/debts/${debtId}/payments`, { amount, payment_date }),
   choe: (debtId: number, body: { p_coefficient: number; duty_cost: number; lawyer_hours: number; lawyer_rate?: number }) =>
@@ -99,6 +100,18 @@ export const workflowApi = {
     }),
   suspend: (debtId: number, comment?: string) =>
     api.patch(`/workflow/${debtId}/suspend`, { comment: comment ?? '' }),
+  assignLawyer: (debtId: number, lawyer_id: number | null) =>
+    api.patch(`/workflow/${debtId}/lawyer`, { lawyer_id }),
+}
+
+export type LawyerItem = {
+  id: number
+  full_name: string
+  role: string
+}
+
+export const usersApi = {
+  lawyers: () => api.get<LawyerItem[]>('/auth/lawyers'),
 }
 
 export const documentsApi = {
@@ -115,8 +128,15 @@ export const documentsApi = {
   },
 }
 
-export type DeadlineItem = {
+export type DebtHistoryItem = {
   id: number
+  action: string
+  author_name: string | null
+  timestamp: string
+  details_json: Record<string, unknown> | null
+}
+
+export type DeadlineItem = {  id: number
   debt_id: number
   deadline_type: string
   due_date: string

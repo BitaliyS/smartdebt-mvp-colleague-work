@@ -10,3 +10,7 @@ class WorkflowStageMoveRequest(BaseModel):
 
 class WorkflowSuspendRequest(BaseModel):
     comment: str = Field("", description="Причина остановки")
+
+
+class AssignLawyerRequest(BaseModel):
+    lawyer_id: int | None = Field(None, description="ID юриста или null для снятия")

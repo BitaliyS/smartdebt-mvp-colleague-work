@@ -11,10 +11,12 @@ from app.core.database import get_db
 from app.core.roles import ACCOUNTANT, ADMIN, LAWYER
 from app.core.config import settings
 from app.models import Debt, FinCalculation, LegalWorkflow, Payment, User, Contragent
+from app.models.audit_log import AuditLog
 from app.schemas.debt import (
     ChoeCalculateRequest,
     ChoeResponse,
     DebtDetailResponse,
+    DebtHistoryItem,
     DebtListResponse,
     PaymentCreate,
     PaymentResponse,
@@ -183,3 +185,36 @@ async def calculate_debt_choe(
         details_json={"debt_id": debt_id, "choe_value": str(choe_value), "action": recommended_action},
     )
     return ChoeResponse(choe_value=choe_value, recommended_action=recommended_action, fin_calculation_id=rec.id)
+
+
+@router.get("/{debt_id}/history", response_model=list[DebtHistoryItem])
+async def get_debt_history(
+    debt_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return chronological audit log entries related to this debt."""
+    r = await db.execute(select(Debt).where(Debt.id == debt_id))
+    if not r.scalar_one_or_none():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Debt not found")
+
+    q = (
+        select(AuditLog)
+        .options(selectinload(AuditLog.user))
+        .where(AuditLog.details_json["debt_id"].astext == str(debt_id))
+        .order_by(AuditLog.timestamp.desc())
+        .limit(200)
+    )
+    result = await db.execute(q)
+    logs = result.scalars().all()
+
+    return [
+        DebtHistoryItem(
+            id=log.id,
+            action=log.action,
+            author_name=log.user.full_name if log.user else None,
+            timestamp=log.timestamp,
+            details_json=log.details_json,
+        )
+        for log in logs
+    ]

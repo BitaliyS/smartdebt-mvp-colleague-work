@@ -6,9 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, require_roles
 from app.core.database import get_db
 from app.core.roles import ADMIN, LAWYER, LAWYER_HEAD, MANAGER
-from app.core.workflow_stages import ALLOWED_STAGES
+from app.core.workflow_stages import ALLOWED_STAGES, STAGE_NEW, STAGE_OVERDUE
 from app.models import Debt, LegalWorkflow, User
-from app.schemas.workflow import WorkflowStageMoveRequest, WorkflowSuspendRequest
+from app.schemas.workflow import AssignLawyerRequest, WorkflowStageMoveRequest, WorkflowSuspendRequest
 from app.services.audit import log_action
 
 router = APIRouter(prefix="/workflow", tags=["workflow"])
@@ -103,3 +103,46 @@ async def suspend_workflow(
         details_json={"debt_id": debt_id, "comment": body.comment},
     )
     return {"debt_id": debt_id, "status": "suspended"}
+
+
+@router.patch("/{debt_id}/lawyer")
+async def assign_lawyer(
+    debt_id: int,
+    body: AssignLawyerRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_roles(ADMIN, LAWYER_HEAD)),
+):
+    """Assign or re-assign a lawyer to this debt workflow without changing stage."""
+    r = await db.execute(
+        select(LegalWorkflow)
+        .where(LegalWorkflow.debt_id == debt_id)
+        .order_by(LegalWorkflow.id.desc())
+        .limit(1)
+    )
+    wf = r.scalar_one_or_none()
+    if not wf:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workflow not found for this debt")
+
+    old_lawyer_id = wf.lawyer_id
+    wf.lawyer_id = body.lawyer_id
+
+    # При назначении юриста из «Новый» переводим в «Принято в работу», чтобы исполнитель видел дело в «Назначено мне».
+    stage_changed: str | None = None
+    if body.lawyer_id is not None and wf.stage_name == STAGE_NEW:
+        wf.stage_name = STAGE_OVERDUE
+        stage_changed = STAGE_OVERDUE
+
+    await log_action(
+        db,
+        user_id=current_user.id,
+        action="lawyer_assigned",
+        entity_type="legal_workflow",
+        entity_id=wf.id,
+        details_json={
+            "debt_id": debt_id,
+            "from_lawyer_id": old_lawyer_id,
+            "to_lawyer_id": body.lawyer_id,
+            "stage_auto_moved_to": stage_changed,
+        },
+    )
+    return {"debt_id": debt_id, "lawyer_id": wf.lawyer_id, "stage_name": wf.stage_name}

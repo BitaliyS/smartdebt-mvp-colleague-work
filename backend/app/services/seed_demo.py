@@ -51,7 +51,7 @@ DEMO_USERS: list[dict] = [
 
 # ---------------------------------------------------------------------------
 # Demo debtors — 5 companies from the HTML prototype
-# Each entry: (contragent_kw, debt_kw, stage_name, lawyer_key, manager_key)
+# Each entry: (contragent_kw, debt_kw, stage_name, lawyer_key | None, manager_key)
 # ---------------------------------------------------------------------------
 DEMO_DEBTORS: list[tuple] = [
     (
@@ -71,8 +71,8 @@ DEMO_DEBTORS: list[tuple] = [
             due_date=date(2026, 4, 15),   # СИД — жёлтый тег ~25 дней
             is_active=True,
         ),
-        "overdue",
-        "ivanov",
+        "new",
+        None,
         "khvatov",
     ),
     (
@@ -224,8 +224,25 @@ async def seed_demo_data(db: AsyncSession) -> None:
             db.add(LegalWorkflow(
                 debt_id=d.id,
                 stage_name=stage_name,
-                lawyer_id=user_ids.get(lawyer_key),
+                lawyer_id=user_ids.get(lawyer_key) if lawyer_key else None,
                 status="active",
             ))
+
+    # Демо: всегда приводим «Альфа-Строй» к сценарию руководителя — колонка «Новый», юрист не назначен
+    r_alfa = await db.execute(
+        select(Debt).where(Debt.contract_number == "№124-А").limit(1)
+    )
+    debt_alfa = r_alfa.scalar_one_or_none()
+    if debt_alfa:
+        r_wf = await db.execute(
+            select(LegalWorkflow)
+            .where(LegalWorkflow.debt_id == debt_alfa.id)
+            .order_by(LegalWorkflow.id.desc())
+            .limit(1)
+        )
+        wf_alfa = r_wf.scalar_one_or_none()
+        if wf_alfa:
+            wf_alfa.stage_name = "new"
+            wf_alfa.lawyer_id = None
 
     await db.commit()
